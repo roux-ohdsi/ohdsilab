@@ -56,6 +56,7 @@
     <li><a class="dropdown-item" href="../articles/15-krd-generating-a-cohort.html">KRD - Generating a cohort</a></li>
     <li><a class="dropdown-item" href="../articles/16-krd-cohort-demographics.html">KRD - Creating a Demographic Table 1</a></li>
     <li><a class="dropdown-item" href="../articles/17-krd-cohort-covariates.html">KRD - Generating Covariates</a></li>
+    <li><a class="dropdown-item" href="../articles/18-krd-binomial-regression.html">KRD - Binomial Regression</a></li>
   </ul>
 </li>
       </ul>
@@ -89,22 +90,30 @@
 <p>This tutorial outlines the process of generating specific covariates
 for a cohort of patients from the Komodo Research Dataset stored within
 the OHDSI Lab. For the following code to function, you must be logged
-into an OHDSI Lab workspace. This tutorial assumes you have already
-successfully connected to the OHDSI Lab’s Amazon Redshift database
-according to the instructions in the previous article “General -
-Connecting to the database” and generated a cohort according the the
-instructions in the previous article “KRD - Generating a Cohort”.</p>
+into an OHDSI Lab workspace. This tutorial assumes you have:</p>
+<ol style="list-style-type: decimal">
+<li><p>already successfully connected to the OHDSI Lab’s Amazon Redshift
+database according to the instructions in the previous article “General
+- Connecting to the database”</p></li>
+<li><p>already generated a cohort according the the instructions in the
+previous article “KRD - Generating a Cohort”.</p></li>
+<li><p>dplyr must be loaded. If it is not, you risk needed to run your
+analysis twice</p></li>
+</ol>
+<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://dplyr.tidyverse.org" class="external-link">dplyr</a></span><span class="op">)</span></span></code></pre></div>
 <p>First, you need to identify the covariates you’re interested in. This
 can be completed using two (main) methods.</p>
 <p>Method 1: Identifying the relevant clinical codes yourself (better
 for projects that only need a few covariates). In the below example, I’m
-interested in diabetes and hypertension as covariates.</p>
+interested in chronic kidney disease (ckd) and hypertension as
+covariates.</p>
 <p>Create temp table that filters normalized_dx_events to patients in
 your cohort where the events took place within the 365 days (lookback
 period up to you) prior to each patient’s index date (requires your
 cohort to have column index_date). Make sure to give yourself enough
 time (this took 2.28 hours for me).</p>
-<div class="sourceCode" id="cb1"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"</span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp;</span></span>
 <span><span class="st">  CREATE TABLE "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp AS</span></span>
@@ -114,16 +123,16 @@ time (this took 2.28 hours for me).</p>
 <span><span class="st">    AND n.event_date &gt;= DATEADD(day, -365, c.index_date)</span></span>
 <span><span class="st">    AND n.event_date &lt;  c.index_date;</span></span>
 <span><span class="st">"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Create table of qualifying events (in this case diabetes and
-hypertension).</p>
-<div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
+<p>Create table of qualifying events (in this case chronic kidney
+disease and hypertension).</p>
+<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"</span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".covariate_hits;</span></span>
 <span><span class="st">  CREATE TABLE "</span>, <span class="va">write_schema</span>, <span class="st">".covariate_hits AS</span></span>
 <span><span class="st"></span></span>
-<span><span class="st">  SELECT DISTINCT patient_id, 'diabetes' AS covariate</span></span>
+<span><span class="st">  SELECT DISTINCT patient_id, 'ckd' AS covariate</span></span>
 <span><span class="st">  FROM "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp</span></span>
-<span><span class="st">  WHERE dx_code LIKE 'E10%' OR dx_code LIKE 'E11%'</span></span>
+<span><span class="st">  WHERE dx_code LIKE 'N18%'</span></span>
 <span><span class="st"></span></span>
 <span><span class="st">  UNION ALL</span></span>
 <span><span class="st"></span></span>
@@ -133,30 +142,30 @@ hypertension).</p>
 <span><span class="st"></span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp;</span></span>
 <span><span class="st">"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
-<p>Pivot qualifying events table into one row per patient and collect
-into R</p>
-<div class="sourceCode" id="cb3"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">covariates</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<p>Pivot qualifying events table into one row per patient</p>
+<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">covariates</span> <span class="op">&lt;-</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>    <span class="va">con</span>, </span>
 <span>    <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>        <span class="va">write_schema</span>, </span>
 <span>        <span class="st">"t2d_cohort"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate-joins.html" class="external-link">left_join</a></span><span class="op">(</span></span>
-<span>    <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate-joins.html" class="external-link">left_join</a></span><span class="op">(</span></span>
+<span>    <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>      <span class="va">con</span>, </span>
 <span>      <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>        <span class="va">write_schema</span>, </span>
 <span>        <span class="st">"covariate_hits"</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>    by <span class="op">=</span> <span class="st">"patient_id"</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">patient_id</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/summarise.html" class="external-link">summarize</a></span><span class="op">(</span></span>
-<span>    diabetes <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">covariate</span> <span class="op">==</span> <span class="st">"diabetes"</span>, <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
+<span>    <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>covariate <span class="op">=</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/coalesce.html" class="external-link">coalesce</a></span><span class="op">(</span><span class="va">covariate</span>, <span class="st">"none"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">patient_id</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/summarise.html" class="external-link">summarize</a></span><span class="op">(</span></span>
+<span>    ckd <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">covariate</span> <span class="op">==</span> <span class="st">"ckd"</span>, <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>    hypertension <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">covariate</span> <span class="op">==</span> <span class="st">"hypertension"</span>, <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span>  <span class="op">)</span></span></code></pre></div>
 <p>Save your covariates to your personal schema so they can be accessed
 in future sessions.</p>
-<div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span></span>
 <span>  <span class="va">con</span>,</span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span></span>
@@ -166,24 +175,24 @@ in future sessions.</p>
 <span>  <span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Load your covariates back into R for continued modeling/analysis
 (e.g., regression)</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">t2d_covariates</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">t2d_covariates</span> <span class="op">&lt;-</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>    <span class="va">con</span>,</span>
 <span>    <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>        <span class="va">write_schema</span>,</span>
 <span>        <span class="st">"t2d_covariates"</span></span>
 <span>    <span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
-<div class="section level2">
-<h2 id="end-of-method-1">END OF METHOD 1<a class="anchor" aria-label="anchor" href="#end-of-method-1"></a>
-</h2>
+<div class="section level3">
+<h3 id="end-of-method-1">END OF METHOD 1<a class="anchor" aria-label="anchor" href="#end-of-method-1"></a>
+</h3>
 <p>Method 2: Using a pre-made list of covariates such as Elixhauser. In
 the below example, I use the Elixhauser commorbidity categories, a
 standard covariate set in claims-based research. The following code
 writes the Elixhauser categories into my personal schema as a permanent
 table, meaning I can access it for future analyses without rerunning
 this chunk.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"</span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".elixhauser_mapping;</span></span>
 <span><span class="st">  CREATE TABLE "</span>, <span class="va">write_schema</span>, <span class="st">".elixhauser_mapping (</span></span>
@@ -389,19 +398,19 @@ this chunk.</p>
 <p>Create temp table that filters normalized_dx_events to patients in
 your cohort where the events took place within the 365 days prior to
 each patient’s index date.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"</span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp;</span></span>
 <span><span class="st">  CREATE TABLE "</span>, <span class="va">write_schema</span>, <span class="st">".cohort_dx_tmp AS</span></span>
 <span><span class="st">  SELECT DISTINCT n.patient_id, n.dx_code</span></span>
 <span><span class="st">  FROM "</span>, <span class="va">komodo_schema</span>, <span class="st">".normalized_dx_events n</span></span>
-<span><span class="st">  INNER JOIN "</span>, <span class="va">write_schema</span>, <span class="st">".my_cohort c ON n.patient_id = c.patient_id</span></span>
+<span><span class="st">  INNER JOIN "</span>, <span class="va">write_schema</span>, <span class="st">".t2d_cohort c ON n.patient_id = c.patient_id</span></span>
 <span><span class="st">    AND n.event_date &gt;= DATEADD(day, -365, c.index_date)</span></span>
 <span><span class="st">    AND n.event_date &lt;  c.index_date;</span></span>
 <span><span class="st">"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Create table of qualifying events (in this case covariates from the
 Elixhauser table).</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span><span class="va">con</span>, <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"</span></span>
 <span><span class="st">  DROP TABLE IF EXISTS "</span>, <span class="va">write_schema</span>, <span class="st">".covariate_hits;</span></span>
 <span><span class="st">CREATE TABLE "</span>, <span class="va">write_schema</span>, <span class="st">".covariate_hits AS</span></span>
@@ -413,22 +422,23 @@ Elixhauser table).</p>
 <span><span class="st">"</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Pivot qualifying events table into one row per patient and collect
 into R</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">covariates</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">covariates</span> <span class="op">&lt;-</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>  <span class="va">con</span>, </span>
 <span>  <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>    <span class="va">write_schema</span>, </span>
-<span>    <span class="st">"my_cohort"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate-joins.html" class="external-link">left_join</a></span><span class="op">(</span></span>
-<span>    <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<span>    <span class="st">"t2d_cohort"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate-joins.html" class="external-link">left_join</a></span><span class="op">(</span></span>
+<span>    <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>      <span class="va">con</span>, </span>
 <span>      <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>        <span class="va">write_schema</span>, </span>
 <span>        <span class="st">"covariate_hits"</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>    by <span class="op">=</span> <span class="st">"patient_id"</span></span>
 <span>  <span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">patient_id</span><span class="op">)</span> <span class="op">|&gt;</span></span>
-<span>  <span class="fu"><a href="https://dplyr.tidyverse.org/reference/summarise.html" class="external-link">summarise</a></span><span class="op">(</span></span>
+<span>    <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/mutate.html" class="external-link">mutate</a></span><span class="op">(</span>covariate <span class="op">=</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/coalesce.html" class="external-link">coalesce</a></span><span class="op">(</span><span class="va">covariate</span>, <span class="st">"none"</span><span class="op">)</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/group_by.html" class="external-link">group_by</a></span><span class="op">(</span><span class="va">patient_id</span><span class="op">)</span> <span class="op">|&gt;</span></span>
+<span>  <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/summarise.html" class="external-link">summarise</a></span><span class="op">(</span></span>
 <span>    chf               <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"chf"</span>,               <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>    arrhythmia        <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"arrhythmia"</span>,        <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>    valvular          <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"valvular"</span>,          <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
@@ -460,11 +470,15 @@ into R</p>
 <span>    drug_abuse        <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"drug_abuse"</span>,        <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>    psychoses         <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"psychoses"</span>,         <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
 <span>    depression        <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/if_else.html" class="external-link">if_else</a></span><span class="op">(</span><span class="va">comorbidity</span> <span class="op">==</span> <span class="st">"depression"</span>,        <span class="fl">1L</span>, <span class="fl">0L</span><span class="op">)</span>, na.rm <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span>,</span>
-<span>    elixhauser_score  <span class="op">=</span> <span class="fu"><a href="https://dplyr.tidyverse.org/reference/n_distinct.html" class="external-link">n_distinct</a></span><span class="op">(</span><span class="va">comorbidity</span><span class="op">[</span><span class="op">!</span><span class="fu"><a href="https://rdrr.io/r/base/NA.html" class="external-link">is.na</a></span><span class="op">(</span><span class="va">comorbidity</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span>
+<span>    elixhauser_score <span class="op">=</span> <span class="va">chf</span> <span class="op">+</span> <span class="va">arrhythmia</span> <span class="op">+</span> <span class="va">valvular</span> <span class="op">+</span> <span class="va">pulm_circ</span> <span class="op">+</span> <span class="va">pvd</span> <span class="op">+</span> <span class="va">htn_uncx</span> <span class="op">+</span> </span>
+<span>        <span class="va">htn_cx</span> <span class="op">+</span> <span class="va">paralysis</span> <span class="op">+</span> <span class="va">neuro_other</span> <span class="op">+</span> <span class="va">copd</span> <span class="op">+</span> <span class="va">dm_uncx</span> <span class="op">+</span> <span class="va">dm_cx</span> <span class="op">+</span> <span class="va">hypothyroid</span> <span class="op">+</span> </span>
+<span>        <span class="va">renal</span> <span class="op">+</span> <span class="va">liver</span> <span class="op">+</span> <span class="va">pud</span> <span class="op">+</span></span>
+<span>        <span class="va">hiv</span> <span class="op">+</span> <span class="va">lymphoma</span> <span class="op">+</span> <span class="va">mets</span> <span class="op">+</span> <span class="va">solid_tumor</span> <span class="op">+</span> <span class="va">rheumatoid</span> <span class="op">+</span> <span class="va">coagulopathy</span> <span class="op">+</span> <span class="va">obesity</span> <span class="op">+</span> <span class="va">weight_loss</span> <span class="op">+</span></span>
+<span>        <span class="va">fluid_elec</span> <span class="op">+</span> <span class="va">anemia_blood_loss</span> <span class="op">+</span> <span class="va">anemia_deficiency</span> <span class="op">+</span> <span class="va">alcohol</span> <span class="op">+</span> <span class="va">drug_abuse</span> <span class="op">+</span> <span class="va">psychoses</span> <span class="op">+</span> <span class="va">depression</span></span>
 <span>  <span class="op">)</span></span></code></pre></div>
 <p>Save your covariates to your personal schema so they can be accessed
 in future sessions.</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">DatabaseConnector</span><span class="fu">::</span><span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/executeSql.html" class="external-link">executeSql</a></span><span class="op">(</span></span>
 <span>  <span class="va">con</span>,</span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span></span>
@@ -474,8 +488,8 @@ in future sessions.</p>
 <span>  <span class="op">)</span><span class="op">)</span></span></code></pre></div>
 <p>Load your covariates back into R for continued modeling/analysis
 (e.g., regression)</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="va">t2d_covariates</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">t2d_covariates</span> <span class="op">&lt;-</span> <span class="fu">dplyr</span><span class="fu">::</span><span class="fu"><a href="https://dplyr.tidyverse.org/reference/tbl.html" class="external-link">tbl</a></span><span class="op">(</span></span>
 <span>    <span class="va">con</span>,</span>
 <span>    <span class="fu"><a href="https://ohdsi.github.io/DatabaseConnector/reference/inDatabaseSchema.html" class="external-link">inDatabaseSchema</a></span><span class="op">(</span></span>
 <span>        <span class="va">write_schema</span>,</span>

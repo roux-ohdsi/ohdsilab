@@ -36,3 +36,5 @@
   1](https://roux-ohdsi.github.io/ohdsilab/articles/16-krd-cohort-demographics.md):
 - [KRD - Generating
   Covariates](https://roux-ohdsi.github.io/ohdsilab/articles/17-krd-cohort-covariates.md):
+- [KRD - Binomial
+  Regression](https://roux-ohdsi.github.io/ohdsilab/articles/18-krd-binomial-regression.md):

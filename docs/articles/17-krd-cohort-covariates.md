@@ -3,18 +3,29 @@
 This tutorial outlines the process of generating specific covariates for
 a cohort of patients from the Komodo Research Dataset stored within the
 OHDSI Lab. For the following code to function, you must be logged into
-an OHDSI Lab workspace. This tutorial assumes you have already
-successfully connected to the OHDSI Lab’s Amazon Redshift database
-according to the instructions in the previous article “General -
-Connecting to the database” and generated a cohort according the the
-instructions in the previous article “KRD - Generating a Cohort”.
+an OHDSI Lab workspace. This tutorial assumes you have:
+
+1.  already successfully connected to the OHDSI Lab’s Amazon Redshift
+    database according to the instructions in the previous article
+    “General - Connecting to the database”
+
+2.  already generated a cohort according the the instructions in the
+    previous article “KRD - Generating a Cohort”.
+
+3.  dplyr must be loaded. If it is not, you risk needed to run your
+    analysis twice
+
+``` r
+library(dplyr)
+```
 
 First, you need to identify the covariates you’re interested in. This
 can be completed using two (main) methods.
 
 Method 1: Identifying the relevant clinical codes yourself (better for
 projects that only need a few covariates). In the below example, I’m
-interested in diabetes and hypertension as covariates.
+interested in chronic kidney disease (ckd) and hypertension as
+covariates.
 
 Create temp table that filters normalized_dx_events to patients in your
 cohort where the events took place within the 365 days (lookback period
@@ -34,17 +45,17 @@ DatabaseConnector::executeSql(con, paste0("
 "))
 ```
 
-Create table of qualifying events (in this case diabetes and
-hypertension).
+Create table of qualifying events (in this case chronic kidney disease
+and hypertension).
 
 ``` r
 DatabaseConnector::executeSql(con, paste0("
   DROP TABLE IF EXISTS ", write_schema, ".covariate_hits;
   CREATE TABLE ", write_schema, ".covariate_hits AS
 
-  SELECT DISTINCT patient_id, 'diabetes' AS covariate
+  SELECT DISTINCT patient_id, 'ckd' AS covariate
   FROM ", write_schema, ".cohort_dx_tmp
-  WHERE dx_code LIKE 'E10%' OR dx_code LIKE 'E11%'
+  WHERE dx_code LIKE 'N18%'
 
   UNION ALL
 
@@ -56,26 +67,26 @@ DatabaseConnector::executeSql(con, paste0("
 "))
 ```
 
-Pivot qualifying events table into one row per patient and collect into
-R
+Pivot qualifying events table into one row per patient
 
 ``` r
-covariates <- tbl(
+covariates <- dplyr::tbl(
     con, 
     inDatabaseSchema(
         write_schema, 
         "t2d_cohort")) |>
-  left_join(
-    tbl(
+  dplyr::left_join(
+    dplyr::tbl(
       con, 
       inDatabaseSchema(
         write_schema, 
         "covariate_hits")),
     by = "patient_id"
   ) |>
-  group_by(patient_id) |>
-  summarize(
-    diabetes = max(if_else(covariate == "diabetes", 1L, 0L), na.rm = TRUE),
+    dplyr::mutate(covariate = dplyr::coalesce(covariate, "none")) |>
+  dplyr::group_by(patient_id) |>
+  dplyr::summarize(
+    ckd = max(if_else(covariate == "ckd", 1L, 0L), na.rm = TRUE),
     hypertension = max(if_else(covariate == "hypertension", 1L, 0L), na.rm = TRUE)
   )
 ```
@@ -97,7 +108,7 @@ Load your covariates back into R for continued modeling/analysis (e.g.,
 regression)
 
 ``` r
-t2d_covariates <- tbl(
+t2d_covariates <- dplyr::tbl(
     con,
     inDatabaseSchema(
         write_schema,
@@ -106,7 +117,7 @@ t2d_covariates <- tbl(
 )
 ```
 
-## END OF METHOD 1
+### END OF METHOD 1
 
 Method 2: Using a pre-made list of covariates such as Elixhauser. In the
 below example, I use the Elixhauser commorbidity categories, a standard
@@ -330,7 +341,7 @@ DatabaseConnector::executeSql(con, paste0("
   CREATE TABLE ", write_schema, ".cohort_dx_tmp AS
   SELECT DISTINCT n.patient_id, n.dx_code
   FROM ", komodo_schema, ".normalized_dx_events n
-  INNER JOIN ", write_schema, ".my_cohort c ON n.patient_id = c.patient_id
+  INNER JOIN ", write_schema, ".t2d_cohort c ON n.patient_id = c.patient_id
     AND n.event_date >= DATEADD(day, -365, c.index_date)
     AND n.event_date <  c.index_date;
 "))
@@ -355,21 +366,22 @@ Pivot qualifying events table into one row per patient and collect into
 R
 
 ``` r
-covariates <- tbl(
+covariates <- dplyr::tbl(
   con, 
   inDatabaseSchema(
     write_schema, 
-    "my_cohort")) |>
-  left_join(
-    tbl(
+    "t2d_cohort")) |>
+  dplyr::left_join(
+    dplyr::tbl(
       con, 
       inDatabaseSchema(
         write_schema, 
         "covariate_hits")),
     by = "patient_id"
   ) |>
-  group_by(patient_id) |>
-  summarise(
+    dplyr::mutate(covariate = dplyr::coalesce(covariate, "none")) |>
+  dplyr::group_by(patient_id) |>
+  dplyr::summarise(
     chf               = max(if_else(comorbidity == "chf",               1L, 0L), na.rm = TRUE),
     arrhythmia        = max(if_else(comorbidity == "arrhythmia",        1L, 0L), na.rm = TRUE),
     valvular          = max(if_else(comorbidity == "valvular",          1L, 0L), na.rm = TRUE),
@@ -401,7 +413,11 @@ covariates <- tbl(
     drug_abuse        = max(if_else(comorbidity == "drug_abuse",        1L, 0L), na.rm = TRUE),
     psychoses         = max(if_else(comorbidity == "psychoses",         1L, 0L), na.rm = TRUE),
     depression        = max(if_else(comorbidity == "depression",        1L, 0L), na.rm = TRUE),
-    elixhauser_score  = n_distinct(comorbidity[!is.na(comorbidity)])
+    elixhauser_score = chf + arrhythmia + valvular + pulm_circ + pvd + htn_uncx + 
+        htn_cx + paralysis + neuro_other + copd + dm_uncx + dm_cx + hypothyroid + 
+        renal + liver + pud +
+        hiv + lymphoma + mets + solid_tumor + rheumatoid + coagulopathy + obesity + weight_loss +
+        fluid_elec + anemia_blood_loss + anemia_deficiency + alcohol + drug_abuse + psychoses + depression
   )
 ```
 
@@ -422,7 +438,7 @@ Load your covariates back into R for continued modeling/analysis (e.g.,
 regression)
 
 ``` r
-t2d_covariates <- tbl(
+t2d_covariates <- dplyr::tbl(
     con,
     inDatabaseSchema(
         write_schema,

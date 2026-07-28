@@ -29,10 +29,8 @@ write_schema <- paste0(
 ```
 
 The next steps will illustrate the process of creating a cohort of
-patients who have been diagnosed with type 2 diabetes, prescribed
-metformin within one month after their type 2 diabetes diagnosis, and
-undergone metabolic surgery within 6 months after their type 2 diabetes
-diagnosis.
+patients who have been diagnosed with type 2 diabetes, and undergone
+metabolic surgery within 6 months after their type 2 diabetes diagnosis.
 
 Because querying the dataset can be a lengthy process (due to it’s large
 patient count), it’s recommended that you identify the exact syntax of
@@ -45,58 +43,75 @@ komodo_ext.pharmacy_events WHERE generic_name LIKE “%METFORMIN%” LIMIT
 looking for exist in the dataset.
 
 Get patient ids and diagnosis dates for all type 2 diabetes episodes
-(using the ICD-10 code E11 and all its descendants). Diagnosis data are
-stored in several fields within the Komodo Research Dataset. The
-k_get_condition_events function was designed to retrieve these data
-cleanly.
+(using the ICD-10 code E11 and all its descendants). Diagnosis data have
+been normalized from multiple inpatient_events and non_patient_events
+fields into the normalized_dx_events table. Save the result as a temp
+table in your write schema for easy access later.
 
 ``` r
-t2d_events <- ohdsilab::k_get_condition_events(
-  con = con,
-  codes = c("E11%"),
-  write_schema = write_schema,
-  table_name = "t2d_events")
+t2d_events <- dplyr::tbl(
+  con, 
+  inDatabaseSchema(
+    komodo_schema, 
+    "normalized_dx_events")) |>
+  dplyr::filter(
+    dx_code %like% "E11%") |>
+  dplyr::select(
+    patient_id, 
+    dx_code, 
+    event_date)
+
+DatabaseConnector::executeSql(
+  con,
+  paste0(
+    "DROP TABLE IF EXISTS ", 
+    write_schema, 
+    ".t2d_events_tmp; CREATE TABLE ", 
+    write_schema, 
+    ".t2d_events_tmp AS ",
+    dbplyr::sql_render(t2d_events)))
 ```
 
 Get patient ids and procedure dates for all metabolic surgery episodes
-(using the CPT codes 43644 and 43775). Procedure data are stored in
-several fields within the Komodo Research Dataset. The
-k_get_procedure_events function was designed to retrieve these data
-cleanly.
+(using the CPT codes 43644 and 43775). Procedure data have been
+normalized from multiple inpatient_events and non_patient_events fields
+into the normalized_procedure_events table. Save the result as a temp
+table in your write schema for easy access later.
 
 ``` r
-metabolic_surgery_events <- ohdsilab::k_get_procedure_events(
-  con = con,
-  codes = c("43644", "43775"),
-  write_schema = write_schema,
-  table_name = "metabolic_surgery_events")
-```
+metabolic_surgery_events <- dplyr::tbl(
+  con, 
+  inDatabaseSchema(
+    komodo_schema, 
+    "normalized_procedure_events")) |>
+  dplyr::filter(
+    procedure_code %in% c("43644", "43775")) |>
+  dplyr::select(
+    patient_id, 
+    procedure_code, 
+    procedure_date = event_date)
 
-Load the the pharmacy table and filter for metformin events. Medication
-data are stored in several fields within the Komodo Research Dataset,
-however, “generic_name” covers nearly all medication records, so no
-custom function is needed.
-
-``` r
-metformin_events <- tbl(con, inDatabaseSchema(komodo_schema, "pharmacy_events")) |>
-  filter(generic_name == "METFORMIN HCL") |>
-  select(patient_id, date_prescription_written)
+DatabaseConnector::executeSql(
+  con,
+  paste0(
+    "DROP TABLE IF EXISTS ", 
+    write_schema, 
+    ".metabolic_surgery_events_tmp; CREATE TABLE ", 
+    write_schema, 
+    ".metabolic_surgery_events_tmp AS ",
+    dbplyr::sql_render(metabolic_surgery_events)))
 ```
 
 Create a cohort using combining data from the above lazy tables
 
 ``` r
 t2d_cohort <- t2d_events |>
-  group_by(patient_id) |>
-  summarize(index_date = min(diagnosis_date)) |>
-  inner_join(metformin_events, by = "patient_id") |>
-  filter(date_prescription_written >= index_date,
-         date_prescription_written <= index_date + 30L) |>
-  distinct(patient_id, index_date) |>
-  inner_join(metabolic_surgery_events, by = "patient_id") |>
-  filter(procedure_date >= index_date,
+  dplyr::group_by(patient_id) |>
+  dplyr::summarize(index_date = min(event_date)) |>
+  dplyr::inner_join(metabolic_surgery_events, by = "patient_id") |>
+  dplyr::filter(procedure_date >= index_date,
          procedure_date <= index_date + 180L) |>
-  distinct(patient_id, index_date)
+    dplyr::select(patient_id, index_date)
 ```
 
 Save the cohort to a table in your write_schema for future access. This
